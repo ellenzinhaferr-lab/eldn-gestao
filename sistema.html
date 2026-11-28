@@ -689,7 +689,7 @@ table.gestao tbody tr:hover .tbl-sticky-r{background:#1f1545}
       <div class="row g-3 mb-3">
         <div class="col-lg-4">
           <div class="chart-card">
-            <h6><i class="bi bi-pie-chart-fill me-2" style="color:var(--cor-secundaria)"></i>Status das Assinantes</h6>
+            <h6><i class="bi bi-pie-chart-fill me-2" style="color:var(--cor-secundaria)"></i>Status de Acesso <span style="font-size:11px;color:var(--cor-texto-suave);font-weight:400">(todas vitalícias)</span></h6>
             <canvas id="chartAppStatus" height="220"></canvas>
           </div>
         </div>
@@ -2003,7 +2003,8 @@ async function renderAppMlc() {
     const ativas = profiles.filter(p => p.subscription_status === 'active').length;
     const inativas = profiles.filter(p => p.subscription_status === 'inactive').length;
     const comNotif = profiles.filter(p => p.onesignal_player_id).length;
-    const recEstMensal = (ativas * 9.90).toLocaleString('pt-BR', {minimumFractionDigits:2});
+    const cortesias = profiles.filter(p => p.kiwify_subscription_id === 'cortesia').length;
+    const compras = profiles.filter(p => p.kiwify_subscription_id && p.kiwify_subscription_id !== 'cortesia').length;
 
     // Dias concluídos por usuária
     const progByUser = {};
@@ -2042,10 +2043,10 @@ async function renderAppMlc() {
     // --- Renderiza KPIs principais ---
     document.getElementById('appmlc-kpis').innerHTML = `
       <div class="kpi-card"><div class="kpi-label">Total de Usuárias</div><div class="kpi-value">${total}</div><div class="kpi-sub">contas cadastradas</div></div>
-      <div class="kpi-card"><div class="kpi-label">Assinantes Ativas</div><div class="kpi-value" style="color:var(--cor-verde)">${ativas}</div><div class="kpi-sub">${total>0?Math.round((ativas/total)*100):0}% do total</div></div>
-      <div class="kpi-card"><div class="kpi-label">Inativas</div><div class="kpi-value" style="color:var(--cor-vermelho)">${inativas}</div><div class="kpi-sub">sem assinatura ativa</div></div>
+      <div class="kpi-card"><div class="kpi-label">Com Acesso Ativo</div><div class="kpi-value" style="color:var(--cor-verde)">${ativas}</div><div class="kpi-sub">${total>0?Math.round((ativas/total)*100):0}% do total</div></div>
+      <div class="kpi-card"><div class="kpi-label">Acesso Bloqueado</div><div class="kpi-value" style="color:var(--cor-vermelho)">${inativas}</div><div class="kpi-sub">acesso bloqueado</div></div>
       <div class="kpi-card"><div class="kpi-label">Com Notificação</div><div class="kpi-value" style="color:var(--cor-azul)">${comNotif}</div><div class="kpi-sub">${total>0?Math.round((comNotif/total)*100):0}% habilitaram push</div></div>
-      <div class="kpi-card"><div class="kpi-label">Receita Est. Mensal</div><div class="kpi-value" style="color:var(--cor-acento)">R$ ${recEstMensal}</div><div class="kpi-sub">ativas × R$ 9,90</div></div>
+      <div class="kpi-card"><div class="kpi-label">Acesso Vitalício</div><div class="kpi-value" style="color:var(--cor-acento)">${compras}</div><div class="kpi-sub">compras · ${cortesias} cortesia${cortesias===1?'':'s'}</div></div>
       <div class="kpi-card"><div class="kpi-label">Média de Dias</div><div class="kpi-value">${mediaDias}</div><div class="kpi-sub">dias concluídos por usuária</div></div>`;
 
     // --- KPIs de engajamento ---
@@ -2061,7 +2062,7 @@ async function renderAppMlc() {
     _chartAppStatus = new Chart(document.getElementById('chartAppStatus'), {
       type:'doughnut',
       data:{
-        labels:['Ativas','Inativas'],
+        labels:['Acesso ativo','Bloqueado'],
         datasets:[{data:[ativas,inativas],backgroundColor:['#10B981','#EF4444'],borderWidth:0,hoverOffset:6}]
       },
       options:{responsive:true,cutout:'65%',plugins:{legend:{position:'bottom',labels:{color:'#9D8EC4',font:{size:12},padding:16}},tooltip:{callbacks:{label:ctx=>`${ctx.label}: ${ctx.parsed} (${total>0?Math.round((ctx.parsed/total)*100):0}%)`}}}}
