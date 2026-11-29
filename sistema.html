@@ -4130,10 +4130,19 @@ async function cancelarNFe(i) {
     const resp=await fetch(NFE_PROXY_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({acao:'cancelar',ref:p.nfe.ref,justificativa})});
     const data=await resp.json();
     const fr=data.focus_resposta||{};
-    const nfeInfo={...p.nfe,status:fr.status||p.nfe.status,mensagem:fr.mensagem_sefaz||fr.mensagem||p.nfe.mensagem,canceladoEm:new Date().toISOString()};
+    const msgSefaz=fr.mensagem_sefaz||fr.mensagem||'';
+    // Só muda o status se a SEFAZ realmente cancelou. Se recusou (ex.: fora do prazo de 24h), a nota continua AUTORIZADA e válida.
+    if(fr.status!=='cancelado') {
+      const nfeInfo={...p.nfe,status:'autorizado',ultimaTentativaCancelamento:{em:new Date().toISOString(),mensagem:msgSefaz||JSON.stringify(fr)}};
+      await db.collection('pedidos').doc(p._docId).update({nfe:nfeInfo});
+      dados.pedidos[i].nfe=nfeInfo;
+      const prazo=/intempestivo/i.test(msgSefaz)?'\n\nO prazo para cancelar NF-e é de 24h após a autorização. Depois disso, o caminho é uma NF-e de entrada (devolução) — confirme com a contadora.':'';
+      return alert('A SEFAZ NÃO cancelou a nota — ela continua autorizada e válida.\n\nMotivo: '+(msgSefaz||'sem mensagem')+prazo);
+    }
+    const nfeInfo={...p.nfe,status:'cancelado',mensagem:msgSefaz||p.nfe.mensagem,canceladoEm:new Date().toISOString()};
     await db.collection('pedidos').doc(p._docId).update({nfe:nfeInfo});
     dados.pedidos[i].nfe=nfeInfo;
-    alert('Resposta da Focus NFe:\n\n'+JSON.stringify(data,null,2));
+    alert('NF-e cancelada com sucesso na SEFAZ.\n\n'+msgSefaz);
     const statusArea=document.getElementById('nfe-status-'+i);
     if(statusArea) statusArea.innerHTML=renderStatusNFe(dados.pedidos[i],i);
     const btnArea=document.getElementById('nfe-btn-'+i);
