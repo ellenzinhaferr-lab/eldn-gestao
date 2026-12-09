@@ -1000,7 +1000,7 @@ table.gestao tbody tr:hover .tbl-sticky-r{background:#1f1545}
 <div class="modal fade" id="modalVerPedido" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
   <div class="modal-header"><h5 class="modal-title" id="modalVerPedidoTitulo">Pedido</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
   <div class="modal-body" id="modalVerPedidoBody"></div>
-  <div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Fechar</button><button class="btn" style="background:#F59E0B;color:#1a1a1a;font-weight:600;border:none" id="btn-declaracao-do-ver" onclick="" title="Imprime em A4 no mesmo lugar da etiqueta do Melhor Envio (canto superior esquerdo, até 4 por folha)"><i class="bi bi-file-earmark-text me-1"></i>Declaração de Conteúdo</button><button class="btn btn-success" id="btn-imprimir-do-ver" onclick=""><i class="bi bi-printer-fill me-1"></i>Imprimir PDF</button><button class="btn btn-primary" id="btn-editar-do-ver" onclick=""><i class="bi bi-pencil-fill me-1"></i>Editar</button></div>
+  <div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Fechar</button><button class="btn" style="background:#F59E0B;color:#1a1a1a;font-weight:600;border:none" id="btn-declaracao-do-ver" onclick="" title="Imprime em A4 no mesmo lugar da etiqueta do Melhor Envio (canto superior esquerdo, até 4 por folha)"><i class="bi bi-file-earmark-text me-1"></i>Declaração de Conteúdo</button><button class="btn btn-outline-success" id="btn-minidanfe-do-ver" onclick="" title="DANFE Simplificado (etiqueta) para acompanhar o pacote nos Correios. Imprime em A4, 4 por folha"><i class="bi bi-receipt me-1"></i>Mini DANFE</button><button class="btn btn-success" id="btn-imprimir-do-ver" onclick=""><i class="bi bi-printer-fill me-1"></i>Imprimir PDF</button><button class="btn btn-primary" id="btn-editar-do-ver" onclick=""><i class="bi bi-pencil-fill me-1"></i>Editar</button></div>
 </div></div></div>
 
 <div class="modal fade" id="modalLoteEtiquetas" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
@@ -3582,6 +3582,132 @@ function _imprimirDeclaracoesAgora(indices) {
   win.document.write(html); win.document.close();
   if(semItens.length) alert(`Sem item físico pra declarar (não impressos): ${semItens.join(', ')}`);
 }
+// ============================================================
+// MINI DANFE (DANFE Simplificado - Etiqueta) — acompanha o pacote nos envios pelos Correios.
+// Os dados saem do XML AUTORIZADO da nota (baixado pelo proxy), não do cadastro: assim a mini DANFE
+// sempre bate com a nota que a SEFAZ autorizou (chave, protocolo, valor, destinatário).
+// Mesmo layout da Declaração: A4 em 4 quadrantes de 105x148,5mm, começando no canto superior esquerdo.
+// ============================================================
+const _C128=['212222','222122','222221','121223','121322','131222','122213','122312','132212','221213','221312','231212','112232','122132','122231','113222','123122','123221','223211','221132','221231','213212','223112','312131','311222','321122','321221','312212','322112','322211','212123','212321','232121','111323','131123','131321','112313','132113','132311','211313','231113','231311','112133','112331','132131','113123','113321','133121','313121','211331','231131','213113','213311','213131','311123','311321','331121','312113','312311','332111','314111','221411','431111','111224','111422','121124','121421','141122','141221','112214','112412','122114','122411','142112','142211','241211','221114','413111','241112','134111','111242','121142','121241','114212','124112','124211','411212','421112','421211','212141','214121','412121','111143','111341','131141','114113','114311','411113','411311','113141','114131','311141','411131','211412','211214','211232','2331112'];
+// Código de barras CODE-128C (só números, pares de dígitos) — o padrão exigido pra chave de acesso da NF-e.
+function _code128cSvg(digitos,alturaMm) {
+  if(!/^\d+$/.test(digitos)||digitos.length%2) return '';
+  const codigos=[105];
+  for(let n=0;n<digitos.length;n+=2) codigos.push(parseInt(digitos.substr(n,2),10));
+  codigos.push(codigos.reduce((s,c,k)=>s+c*(k||1),0)%103, 106);
+  const quieta=10; let x=quieta, barras='';
+  codigos.forEach(c=>{ [..._C128[c]].forEach((w,k)=>{ w=+w; if(k%2===0) barras+=`<rect x="${x}" y="0" width="${w}" height="1"/>`; x+=w; }); });
+  return `<svg class="barcode" viewBox="0 0 ${x+quieta} 1" preserveAspectRatio="none" style="height:${alturaMm}mm" shape-rendering="crispEdges">${barras}</svg>`;
+}
+async function _dadosMiniDanfe(p) {
+  const xmlPath=await garantirXmlNota(p);
+  if(!xmlPath) throw new Error('não achei o XML da nota');
+  const resp=await fetch(NFE_PROXY_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({acao:'baixar_xml',ref:p.nfe.ref||p.num,ambienteNota:p.nfe.ambiente,xml:xmlPath,nomeArquivo:nomeArquivoXml(p.nfe)})});
+  if(!resp.ok) throw new Error('falha ao baixar o XML ('+resp.status+')');
+  const doc=new DOMParser().parseFromString(await resp.text(),'application/xml');
+  if(doc.getElementsByTagName('parsererror').length) throw new Error('XML inválido');
+  const el=(pai,tag)=>pai&&pai.getElementsByTagName(tag)[0];
+  const tx=(pai,tag)=>{const e=el(pai,tag);return e?e.textContent.trim():'';};
+  const prot=el(doc,'infProt'), emit=el(doc,'emit'), dest=el(doc,'dest'), ide=el(doc,'ide');
+  if(!prot||!['100','150'].includes(tx(prot,'cStat'))) throw new Error('a nota não consta como autorizada no XML');
+  const endD=el(dest,'enderDest'), endE=el(emit,'enderEmit');
+  return {
+    chave:tx(prot,'chNFe'), protocolo:tx(prot,'nProt'), dataProt:tx(prot,'dhRecbto'),
+    numero:tx(ide,'nNF'), serie:tx(ide,'serie'), emissao:tx(ide,'dhEmi'), tpNF:tx(ide,'tpNF'), tpAmb:tx(ide,'tpAmb'),
+    emit:{nome:tx(emit,'xNome'), cnpj:tx(emit,'CNPJ'), ie:tx(emit,'IE'), uf:tx(endE,'UF'),
+      end:[tx(endE,'xLgr'),tx(endE,'nro')].filter(Boolean).join(', '), bairro:tx(endE,'xBairro'), cidade:tx(endE,'xMun'), cep:tx(endE,'CEP')},
+    dest:{nome:tx(dest,'xNome'), doc:tx(dest,'CNPJ')||tx(dest,'CPF'), ie:tx(dest,'IE'), uf:tx(endD,'UF'),
+      end:[tx(endD,'xLgr'),tx(endD,'nro')].filter(Boolean).join(', ')+(tx(endD,'xCpl')?' - '+tx(endD,'xCpl'):''),
+      bairro:tx(endD,'xBairro'), cidade:tx(endD,'xMun'), cep:tx(endD,'CEP')},
+    itens:[...doc.getElementsByTagName('det')].map(d=>({desc:tx(d,'xProd'), qtd:parseFloat(tx(d,'qCom'))||0, valor:parseFloat(tx(d,'vProd'))||0})),
+    total:parseFloat(tx(el(doc,'ICMSTot'),'vNF'))||0
+  };
+}
+function _blocoMiniDanfe(d,p) {
+  const e=s=>escHtml(String(s==null?'':s));
+  const fmtDoc=v=>{v=String(v||'').replace(/\D/g,'');
+    if(v.length===14) return v.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');
+    if(v.length===11) return v.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,'$1.$2.$3-$4'); return v;};
+  const fmtCep=v=>String(v||'').replace(/^(\d{5})(\d{3})$/,'$1-$2');
+  const fmtDH=s=>s?new Date(s).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
+  const num=String(d.numero).padStart(9,'0').replace(/^(\d{3})(\d{3})(\d{3})$/,'$1.$2.$3');
+  return `<div class="danfe">
+    ${d.tpAmb==='2'?'<div class="homolog">SEM VALOR FISCAL (HOMOLOGAÇÃO)</div>':''}
+    <div class="titulo"><h1>DANFE SIMPLIFICADO - ETIQUETA</h1><div class="sub">Documento Auxiliar da Nota Fiscal Eletrônica</div></div>
+    <div class="linha4">
+      <div><span>NÚMERO</span>${num}</div><div><span>SÉRIE</span>${e(d.serie)}</div>
+      <div><span>EMISSÃO</span>${e(fmtDH(d.emissao).slice(0,10))}</div><div><span>TIPO</span>${d.tpNF==='0'?'0 - ENTRADA':'1 - SAÍDA'}</div>
+    </div>
+    ${_code128cSvg(d.chave,13)}
+    <div class="chave"><span>CHAVE DE ACESSO</span>${e(d.chave.replace(/(\d{4})(?=\d)/g,'$1 '))}</div>
+    <div class="prot"><span>PROTOCOLO DE AUTORIZAÇÃO</span>${e(d.protocolo)} - ${e(fmtDH(d.dataProt))}</div>
+    <div class="box"><div class="tit">EMITENTE</div>
+      <div><b>${e(d.emit.nome)}</b></div>
+      <div>CNPJ: ${e(fmtDoc(d.emit.cnpj))} · IE: ${e(d.emit.ie)} · UF: ${e(d.emit.uf)}</div>
+      <div>${e(d.emit.end)}${d.emit.bairro?' - '+e(d.emit.bairro):''} · ${e(d.emit.cidade)}/${e(d.emit.uf)} · CEP ${e(fmtCep(d.emit.cep))}</div>
+    </div>
+    <div class="box"><div class="tit">DESTINATÁRIO</div>
+      <div><b>${e(d.dest.nome)}</b></div>
+      <div>${String(d.dest.doc).length===14?'CNPJ':'CPF'}: ${e(fmtDoc(d.dest.doc))}${d.dest.ie?' · IE: '+e(d.dest.ie):''} · UF: ${e(d.dest.uf)}</div>
+      <div>${e(d.dest.end)}${d.dest.bairro?' - '+e(d.dest.bairro):''}</div>
+      <div>${e(d.dest.cidade)}/${e(d.dest.uf)} · CEP ${e(fmtCep(d.dest.cep))}</div>
+    </div>
+    <table><thead><tr><th style="width:12%">Qtd.</th><th>Descrição</th><th style="width:22%">Valor</th></tr></thead><tbody>
+      ${d.itens.map(x=>`<tr><td style="text-align:center">${x.qtd.toLocaleString('pt-BR')}</td><td>${e(x.desc)}</td><td style="text-align:right">${moeda(x.valor)}</td></tr>`).join('')}
+    </tbody></table>
+    <div class="total"><span>VALOR TOTAL DA NF-e</span><b>${moeda(d.total)}</b></div>
+    <div class="rodape">Consulte a autenticidade em www.nfe.fazenda.gov.br/portal · Pedido ${e(p.num)}</div>
+  </div>`;
+}
+async function imprimirMiniDanfe(indices) {
+  const sel=indices.map(i=>dados.pedidos[i]).filter(Boolean);
+  const semNota=sel.filter(p=>!(p.nfe&&p.nfe.status==='autorizado'));
+  if(semNota.length===sel.length) return alert('A mini DANFE só pode ser impressa depois que a NF-e estiver autorizada. Emita a nota primeiro.');
+  // Abre a janela já no clique (senão o navegador bloqueia o pop-up depois do download do XML).
+  const win=window.open('','_blank','width=900,height=800');
+  if(!win) return alert('O navegador bloqueou a janela. Libere pop-ups pro sistema e tente de novo.');
+  win.document.write('<p style="font-family:Arial;padding:20px">Buscando os dados da nota autorizada...</p>');
+  const blocos=[], falhas=[];
+  for(const p of sel.filter(p=>!semNota.includes(p))) {
+    try { blocos.push(`<div class="pagina">${_blocoMiniDanfe(await _dadosMiniDanfe(p),p)}</div>`); }
+    catch(err) { falhas.push(`${p.num}: ${err.message}`); }
+  }
+  if(!blocos.length) { win.close(); return alert('Não foi possível gerar a mini DANFE.\n'+falhas.join('\n')); }
+  const folhasA4=[];
+  for(let n=0;n<blocos.length;n+=4) folhasA4.push(`<div class="folha">${blocos.slice(n,n+4).join('')}</div>`);
+  const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Mini DANFE</title><style>
+    @page{size:A4 portrait;margin:0}
+    .folha{width:210mm;height:297mm;display:grid;grid-template-columns:105mm 105mm;grid-template-rows:148.5mm 148.5mm;page-break-after:always;overflow:hidden}
+    .folha:last-child{page-break-after:auto}
+    *{box-sizing:border-box}
+    html,body{margin:0;padding:0}
+    body{font-family:Arial,Helvetica,sans-serif;color:#000;font-size:8.5px;line-height:1.3}
+    .pagina{width:${DECL_PAGINA.largura};height:${DECL_PAGINA.altura};padding:3mm;overflow:hidden}
+    .danfe{border:1.2px solid #000;height:100%;padding:2.5mm;display:flex;flex-direction:column;gap:1.6mm;position:relative}
+    .homolog{position:absolute;top:45%;left:0;right:0;text-align:center;font-size:14px;font-weight:800;color:#c00;transform:rotate(-20deg)}
+    .titulo{text-align:center;border-bottom:1px solid #000;padding-bottom:1mm}
+    h1{font-size:11.5px;margin:0;letter-spacing:.4px}
+    .sub{font-size:7px}
+    span{display:block;font-size:6.5px;font-weight:700;color:#333}
+    .linha4{display:grid;grid-template-columns:1.3fr .6fr 1fr 1fr;gap:1.5mm;font-size:9px;font-weight:700}
+    .barcode{width:100%;display:block;fill:#000}
+    .chave{text-align:center;font-size:9px;font-weight:700;letter-spacing:.3px}
+    .prot{text-align:center;font-size:8.5px}
+    .box{border:1px solid #000;padding:1.2mm 1.8mm}
+    .tit{font-weight:800;font-size:7.5px;border-bottom:1px solid #000;margin-bottom:.8mm}
+    table{width:100%;border-collapse:collapse}
+    th,td{border:1px solid #000;padding:.7mm 1.2mm;font-size:7.5px}
+    th{background:#ddd;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .total{display:flex;justify-content:space-between;align-items:center;border:1.6px solid #000;padding:1.2mm 2mm;font-size:11px}
+    .total span{font-size:8px;color:#000;display:inline}
+    .rodape{margin-top:auto;text-align:center;font-size:6.8px}
+  </style></head><body>${folhasA4.join('')}<script>window.onload=function(){window.print();};<\/script></body></html>`;
+  win.document.open(); win.document.write(html); win.document.close();
+  const avisos=[];
+  if(semNota.length) avisos.push('Sem NF-e autorizada (não impressos): '+semNota.map(p=>p.num).join(', '));
+  if(falhas.length) avisos.push('Não foi possível gerar:\n'+falhas.join('\n'));
+  if(avisos.length) alert(avisos.join('\n\n'));
+}
 // Pedidos com frete Melhor Envio já escolhido, mas ainda sem etiqueta gerada — candidatos ao lote.
 function pedidosProntosParaLote() {
   return dados.pedidos.map((p,i)=>({p,i})).filter(({p})=>!aguardandoAprovacao(p)&&p.melhorEnvio&&p.melhorEnvio.cotacaoEscolhida&&!p.melhorEnvio.orderId&&!p.melhorEnvio.etiquetaManual);
@@ -3891,6 +4017,7 @@ function renderStatusNFe(p,i) {
     <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap">
       ${n.status==='processando_autorizacao'&&n.ref&&i!=null?`<button id="nfe-btn-atualizar-${i}" class="btn btn-outline-warning btn-sm" style="font-size:11px" onclick="atualizarStatusNFe(${i})"><i class="bi bi-arrow-clockwise me-1"></i>Atualizar status</button>`:''}
       ${n.danfe&&i!=null?`<button class="btn btn-outline-success btn-sm" style="font-size:11px" onclick="baixarDanfe(dados.pedidos[${i}].nfe)"><i class="bi bi-file-earmark-pdf me-1"></i>Baixar DANFe</button>`:''}
+      ${n.status==='autorizado'&&i!=null?`<button class="btn btn-outline-success btn-sm" style="font-size:11px" onclick="imprimirMiniDanfe([${i}])"><i class="bi bi-receipt me-1"></i>Imprimir Mini DANFE</button>`:''}
       ${n.xml&&i!=null?`<button class="btn btn-outline-secondary btn-sm" style="font-size:11px" onclick="baixarXml(dados.pedidos[${i}].nfe)"><i class="bi bi-file-earmark-code me-1"></i>Baixar XML</button>`:''}
       ${n.status==='autorizado'&&n.ref&&i!=null?`<button id="nfe-btn-email-${i}" class="btn ${n.emailEnviadoEm?'btn-outline-secondary':'btn-outline-primary'} btn-sm" style="font-size:11px" onclick="enviarEmailNFe(${i})"><i class="bi bi-envelope${n.emailEnviadoEm?'-check':''} me-1"></i>${n.emailEnviadoEm?'Reenviar':'Enviar'} por E-mail</button>`:''}
       ${n.status==='autorizado'&&i!=null?`<button class="btn btn-outline-danger btn-sm" style="font-size:11px" onclick="cancelarNFe(${i})"><i class="bi bi-x-circle me-1"></i>Cancelar NF-e</button>`:''}
@@ -4554,6 +4681,9 @@ function verPedido(i) {
   const btnDecl=document.getElementById('btn-declaracao-do-ver');
   btnDecl.onclick=()=>imprimirDeclaracoes([i]);
   btnDecl.style.display=isPedidoDigital(p)?'none':'';
+  const btnMini=document.getElementById('btn-minidanfe-do-ver');
+  btnMini.onclick=()=>imprimirMiniDanfe([i]);
+  btnMini.style.display=(p.nfe&&p.nfe.status==='autorizado')?'':'none';
   document.getElementById('modalVerPedidoBody').innerHTML=`
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;align-items:center">
       <div style="flex:1;min-width:120px"><div style="font-size:11px;color:var(--cor-texto-suave);text-transform:uppercase;letter-spacing:1px">Data</div><div style="font-weight:600;color:#fff;font-size:15px">${fmtData(p.data)}</div></div>
